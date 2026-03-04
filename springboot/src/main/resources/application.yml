@@ -1,0 +1,18 @@
+spring:
+  application:
+    name: drool-rule-engine
+
+server:
+  port: 8080
+
+# Logging configuration
+logging:
+  level:
+    com.example: DEBUG
+    org.drools: INFO
+    org.kie: INFO
+
+# Custom configuration
+drools:
+  rules:
+    file: classpath:discount-rules.drl

@@ -1,0 +1,15 @@
+# Node modules
+react/node_modules/
+react/dist/
+react/.vite/
+
+# Maven
+springboot/target/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# OS
+.DS_Store

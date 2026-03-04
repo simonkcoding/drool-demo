@@ -1,0 +1,47 @@
+Drools Decision Table for Discount Rules
+RuleSet,com.example.pricing.rules,Discount Rules
+Import,com.example.model.Order
+Import,com.example.model.Customer
+Import,com.example.model.Product
+Import,java.math.BigDecimal
+
+CONDITION,,,CONDITION,,,
+Order Total Amount,Order Status,Discount Applied,Customer Tier,Blacklisted,Customer ID Match,Order Count,Product Category,,,
+RESULT,,,RESULT,,,
+Discount Amount,Order Status,Free Shipping,Suspicious,Rejection Reason,,,
+$param,,$order.totalAmount,,$param,,$param,,$param,,$param,
+
+#Rule 1: Apply 20% Discount for High Value Orders (salience=100)
+>,==,==,,,false,,,
+1000,PENDING,false,100,,,,,
+Set 20% Discount,$300,$order.setDiscount($order.getTotalAmount().multiply(new BigDecimal("0.20"))),$order.setDiscountApplied(true),$order.setStatus("DISCOUNT_20"),,$order.setFreeShipping(false),,$order.setSuspicious(false),
+
+#Rule 2: Apply 10% Discount for VIP Customers (salience=80)
+>0,,==,VIP,false,$customer.id,,
+0,PENDING,false,VIP,false,$customer.getId(),,
+Set 10% VIP Discount,$30,$order.setDiscount($order.getTotalAmount().multiply(new BigDecimal("0.10"))),$order.setDiscountApplied(true),$order.setStatus("DISCOUNT_10_VIP"),,$order.setFreeShipping(false),,$order.setSuspicious(false),
+
+#Rule 3: Free Shipping (salience=60)
+>=0,,,,,,
+500,,true,,,,,
+Free Shipping Applied,$0,$order.setStatus($order.getStatus()),,$order.setShippingCost(BigDecimal.ZERO),$order.setFreeShipping(true),,$order.setSuspicious(false),
+
+#Rule 4: Reject Blacklisted Customers (salience=200)
+0,,,,,true,$customer.id,,
+0,PENDING,false,,,true,$customer.getId(),,
+Order Rejected,$0,$order.setStatus("REJECTED"),,$order.setShippingCost($order.getShippingCost()),$order.setFreeShipping(false),,$order.setSuspicious(false),Customer is blacklisted
+
+#Rule 5: Apply Seasonal Winter Discount (salience=50, date-effective=01-Dec-2024, date-expires=31-Mar-2025)
+>0,,==,,,winter_wear,,$product.orderId,
+0,PENDING,false,,,winter_wear,,$product.getOrderId(),
+Set 15% Seasonal Discount,$150,$order.setDiscount($order.getTotalAmount().multiply(new BigDecimal("0.15"))),$order.setDiscountApplied(true),$order.setStatus("SEASONAL_DISCOUNT"),,$order.setFreeShipping(false),,$order.setSuspicious(false),
+
+#Rule 6: Flag Suspicious High Value Orders (salience=30)
+>,||==,false,$customer.id,<5,,
+10000,(PENDING or DISCOUNT_20),false,$customer.getId(),,
+Flag for Review,$0,$order.setStatus("FLAGGED_FOR_REVIEW"),,$order.setShippingCost($order.getShippingCost()),$order.setFreeShipping(false),$order.setSuspicious(true),
+
+#Rule 7: Calculate and Apply Tax (salience=10)
+==0,false,,,,,
+==false,!REJECTED,,,,,
+Calculate Tax,$96,$order.setTax($order.getTotalAmount().subtract($order.getDiscount() != null ? $order.getDiscount() : BigDecimal.ZERO).multiply(new BigDecimal("0.08"))),$order.setTaxCalculated(true),$order.setStatus($order.getStatus()),$order.setFinalAmount($order.getTotalAmount().subtract($order.getDiscount() != null ? $order.getDiscount() : BigDecimal.ZERO).add($order.getTax()).add($order.getShippingCost())),,$order.setFreeShipping($order.isFreeShipping()),,$order.setSuspicious($order.isSuspicious()),

@@ -1,0 +1,120 @@
+package com.example.pricing.rules;
+
+import com.example.model.Order;
+import com.example.model.Customer;
+import com.example.model.Product;
+import java.math.BigDecimal;
+import java.util.List;
+
+// Global variables - reference external services
+global java.util.List auditLog;
+
+// Query: FindDiscountEligibleOrders
+query "FindDiscountEligibleOrders"
+    $com.example.model.Order : 
+        order.TotalAmount >= 100
+        PENDING == order.Status
+        order.DiscountApplied == false
+end
+// Query: FindVIPPendingOrders
+query "FindVIPPendingOrders"
+    $com.example.model.Customer : 
+    $com.example.model.Order : 
+        VIP == customer.Tier
+        customer.Id.equals(order.CustomerId)
+        PENDING == order.Status
+end
+
+// Custom function: calculateTax
+function  calculateTax(java.math.BigDecimal amount, java.math.BigDecimal taxRate) {
+    if (amount == null || taxRate == null) {
+                        return java.math.BigDecimal.ZERO;
+                    }
+                    return amount.multiply(taxRate).setScale(2, java.math.RoundingMode.HALF_UP);
+}
+
+// Apply 20% Discount for High Value Orders
+rule "Apply 20% Discount for High Value Orders"    when
+        order.TotalAmount > 1000
+        order.DiscountApplied == false
+        PENDING == order.Status
+    then
+        java.math.BigDecimal discountAmount = order.TotalAmount.multiply(new java.math.BigDecimal("0.20"));
+        order.Discount(discountAmount);
+        order.DiscountApplied(true);
+        order.Status("DISCOUNT_20");
+        System.out.println("Applied 20% discount: $" + discountAmount + " for order " + order.Id);
+        auditLog.add(new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new java.util.Date()) + " - 20% discount applied to order " + order.Id);
+end
+// Apply 10% Discount for VIP Customers
+rule "Apply 10% Discount for VIP Customers"    when
+        order.DiscountApplied == false
+        PENDING == order.Status
+        customer.Id.equals(order.CustomerId)
+        VIP == customer.Tier
+    then
+        java.math.BigDecimal discountAmount = order.TotalAmount.multiply(new java.math.BigDecimal("0.10"));
+        order.Discount(discountAmount);
+        order.DiscountApplied(true);
+        order.Status("DISCOUNT_10_VIP");
+        System.out.println("Applied 10% VIP discount for customer " + customer.Id);
+end
+// Apply Free Shipping
+rule "Apply Free Shipping"    when
+        order.TotalAmount >= 500
+        order.ShippingCost > 0
+        PENDING == order.Status || "DISCOUNT_20".equals(order.Status) || "DISCOUNT_10_VIP".equals(order.Status)
+    then
+        java.math.BigDecimal originalShipping = order.ShippingCost;
+        order.ShippingCost(java.math.BigDecimal.ZERO);
+        order.FreeShipping(true);
+        System.out.println("Free shipping applied: saved $" + originalShipping);
+end
+// Reject Blacklisted Customers
+rule "Reject Blacklisted Customers"    when
+        PENDING == order.Status
+        customer.Id.equals(order.CustomerId)
+        customer.Blacklisted == true
+    then
+        order.Status("REJECTED");
+        order.RejectionReason("Customer is blacklisted");
+        System.out.println("Order rejected: Customer " + customer.Id + " is blacklisted");
+end
+// Apply Seasonal Winter Discount
+rule "Apply Seasonal Winter Discount"    when
+        order.DiscountApplied == false
+        PENDING == order.Status
+        "winter_wear".equals(product.Category)
+        product.OrderId.equals(order.Id)
+    then
+        java.math.BigDecimal discountAmount = order.TotalAmount.multiply(new java.math.BigDecimal("0.15"));
+        order.Discount(discountAmount);
+        order.DiscountApplied(true);
+        order.Status("SEASONAL_DISCOUNT");
+        System.out.println("Applied 15% seasonal winter discount");
+end
+// Flag Suspicious High Value Orders
+rule "Flag Suspicious High Value Orders"    when
+        order.TotalAmount > 10000
+        (PENDING == order.Status || "DISCOUNT_20".equals(order.Status))
+        order.Suspicious == false
+        customer.Id.equals(order.CustomerId)
+        customer.OrderCount < 5
+    then
+        order.Suspicious(true);
+        order.Status("FLAGGED_FOR_REVIEW");
+        System.out.println("WARNING: Suspicious order detected - High value from new customer");
+end
+// Calculate and Apply Tax
+rule "Calculate and Apply Tax"    when
+        order.TaxCalculated == false
+        !REJECTED == order.Status
+    then
+        java.math.BigDecimal taxableAmount = order.TotalAmount.subtract(order.Discount != null ? order.Discount : java.math.BigDecimal.ZERO);
+        java.math.BigDecimal taxRate = new java.math.BigDecimal("0.08");
+        java.math.BigDecimal tax = calculateTax(taxableAmount, taxRate);
+        order.Tax(tax);
+        order.TaxCalculated(true);
+        order.FinalAmount(taxableAmount.add(tax).add(order.ShippingCost));
+        System.out.println("Tax calculated: $" + tax + " on taxable amount: $" + taxableAmount);
+end

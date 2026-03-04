@@ -1,0 +1,210 @@
+package com.example.pricing.rules;
+
+import com.example.model.Order;
+import com.example.model.Customer;
+import com.example.model.Product;
+import java.math.BigDecimal;
+import java.util.List;
+
+// Global variables - reference external services
+global java.util.List auditLog;
+
+/**
+ * Sample Drools Rule File
+ * Demonstrates various rule patterns and attributes
+ */
+
+// Rule 1: Apply 20% discount for orders over $1000
+rule "Apply 20% Discount for High Value Orders"
+    salience 100           // High priority - execute first
+    no-loop true           // Prevent infinite loops
+    when
+        $order : Order(
+            totalAmount > 1000,
+            discountApplied == false,
+            status == "PENDING"
+        )
+    then
+        BigDecimal discountAmount = $order.getTotalAmount().multiply(new BigDecimal("0.20"));
+        $order.setDiscount(discountAmount);
+        $order.setDiscountApplied(true);
+        $order.setStatus("DISCOUNT_20");
+        System.out.println("Applied 20% discount: $" + discountAmount + " for order " + $order.getId());
+        auditLog.add(new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new java.util.Date()) +
+               " - 20% discount applied to order " + $order.getId());
+end
+
+// Rule 2: Apply 10% discount for loyal customers (VIP tier)
+rule "Apply 10% Discount for VIP Customers"
+    salience 80
+    no-loop true
+    when
+        $order : Order(
+            discountApplied == false,
+            status == "PENDING"
+        )
+        $customer : Customer(
+            tier == "VIP"
+        )
+    then
+        BigDecimal discountAmount = $order.getTotalAmount().multiply(new BigDecimal("0.10"));
+        $order.setDiscount(discountAmount);
+        $order.setDiscountApplied(true);
+        $order.setStatus("DISCOUNT_10_VIP");
+        System.out.println("Applied 10% VIP discount for customer " + $customer.getId());
+        auditLog.add(new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new java.util.Date()) +
+               " - Applied 10% VIP discount for customer " + $customer.getId());
+end
+
+// Rule 3: Free shipping for orders over $50
+rule "Apply Free Shipping"
+    salience 60
+    no-loop true
+    when
+        $order : Order(
+            totalAmount >= 50,
+            shippingCost > 0,
+            freeShipping == false,
+            status == "PENDING" || status == "DISCOUNT_20" || status == "DISCOUNT_10_VIP" || status == "SEASONAL_DISCOUNT"
+        )
+    then
+        BigDecimal originalShipping = $order.getShippingCost();
+        $order.setShippingCost(BigDecimal.ZERO);
+        $order.setFreeShipping(true);
+        System.out.println("Free shipping applied: saved $" + originalShipping);
+        auditLog.add(new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new java.util.Date()) +
+               " - Free shipping applied to order " + $order.getId() + " (saved $" + originalShipping + ")");
+end
+
+// Rule 4: Reject orders for blacklisted customers
+rule "Reject Blacklisted Customers"
+    salience 200          // Highest priority - check first
+    no-loop true
+    when
+        $order : Order(
+            status == "PENDING"
+        )
+        $customer : Customer(
+            id == $order.getCustomerId(),
+            blacklisted == true
+        )
+    then
+        $order.setStatus("REJECTED");
+        $order.setRejectionReason("Customer is blacklisted");
+        System.out.println("Order rejected: Customer " + $customer.getId() + " is blacklisted");
+end
+
+// Rule 5: Apply discount for collectibles/antiques (high margin items)
+rule "Apply Collectibles Discount"
+    salience 70
+    no-loop true
+    when
+        $order : Order(
+            discountApplied == false,
+            status == "PENDING"
+        )
+        // Check if order contains collectibles
+        exists Product(
+            category == "collectibles",
+            orderId == $order.getId()
+        )
+    then
+        BigDecimal discountAmount = $order.getTotalAmount().multiply(new BigDecimal("0.15"));
+        $order.setDiscount(discountAmount);
+        $order.setDiscountApplied(true);
+        $order.setStatus("COLLECTIBLES_DISCOUNT");
+        System.out.println("Applied 15% collectibles discount for order " + $order.getId());
+        auditLog.add(new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new java.util.Date()) +
+               " - Applied 15% discount for collectibles order " + $order.getId());
+end
+
+// Rule 6: Apply combined discount for VIP customers with high value orders
+rule "Apply Combined VIP High Value Discount"
+    salience 90
+    no-loop true
+    when
+        $order : Order(
+            totalAmount >= 1000,
+            discountApplied == false,
+            status == "PENDING"
+        )
+        $customer : Customer(
+            tier == "VIP"
+        )
+    then
+        BigDecimal discountAmount = $order.getTotalAmount().multiply(new BigDecimal("0.30"));
+        $order.setDiscount(discountAmount);
+        $order.setDiscountApplied(true);
+        $order.setStatus("DISCOUNT_30_VIP_HIGH");
+        System.out.println("Applied 30% combined VIP + High Value discount for customer " + $customer.getId());
+        auditLog.add(new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new java.util.Date()) +
+               " - Applied 30% combined discount (VIP + High Value) for customer " + $customer.getId());
+end
+
+// Rule 7: Flag suspicious orders (multiple rules on same order)
+rule "Flag Suspicious High Value Orders"
+    salience 30
+    no-loop true
+    when
+        $order : Order(
+            totalAmount > 5000,
+            status == "PENDING" || status == "DISCOUNT_20" || status == "DISCOUNT_10_VIP" || status == "DISCOUNT_30_VIP_HIGH",
+            suspicious == false
+        )
+        $customer : Customer(
+            orderCount < 5
+        )
+    then
+        $order.setSuspicious(true);
+        $order.setStatus("FLAGGED_FOR_REVIEW");
+        System.out.println("WARNING: Suspicious order detected - High value from new customer");
+        auditLog.add(new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new java.util.Date()) +
+               " - Suspicious order flagged for review: High value ($" + $order.getTotalAmount() + ") from new customer");
+end
+
+// Query: Find all orders eligible for discounts
+query "FindDiscountEligibleOrders"
+    $order : Order(
+        totalAmount >= 100,
+        status == "PENDING",
+        discountApplied == false
+    )
+end
+
+// Query: Find all VIP customers with pending orders
+query "FindVIPPendingOrders"
+    $customer : Customer(tier == "VIP")
+    $order : Order(
+        customerId == $customer.getId(),
+        status == "PENDING"
+    )
+end
+
+// Custom function to calculate tax
+function BigDecimal calculateTax(BigDecimal amount, BigDecimal taxRate) {
+    if (amount == null || taxRate == null) {
+        return BigDecimal.ZERO;
+    }
+    return amount.multiply(taxRate).setScale(2, java.math.RoundingMode.HALF_UP);
+}
+
+// Rule using the custom function
+rule "Calculate and Apply Tax"
+    salience 10
+    no-loop true
+    when
+        $order : Order(
+            taxCalculated == false,
+            status != "REJECTED"
+        )
+        not (Customer(blacklisted == true))
+    then
+        BigDecimal taxableAmount = $order.getTotalAmount()
+            .subtract($order.getDiscount() != null ? $order.getDiscount() : BigDecimal.ZERO);
+        BigDecimal taxRate = new BigDecimal("0.08"); // 8% tax rate
+        BigDecimal tax = calculateTax(taxableAmount, taxRate);
+        $order.setTax(tax);
+        $order.setTaxCalculated(true);
+        $order.setFinalAmount(taxableAmount.add(tax).add($order.getShippingCost()));
+        System.out.println("Tax calculated: $" + tax + " on taxable amount: $" + taxableAmount);
+end

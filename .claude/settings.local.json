@@ -1,0 +1,29 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__MCP_DOCKER__get_me",
+      "Bash(gh repo:*)",
+      "Bash(head:*)",
+      "Bash(env:*)",
+      "Bash(curl:*)",
+      "WebSearch",
+      "Bash(mvn clean:*)",
+      "Bash(mvn spring-boot:run:*)",
+      "Bash(jar:*)",
+      "Bash(mvn dependency:purge-local-repository:*)",
+      "Bash(mvn compile:*)",
+      "Bash(tar:*)",
+      "Bash(echo Proceeding with manual setup...:*)",
+      "Bash(tail:*)",
+      "Bash(cd ..:*)",
+      "Bash(cat:*)",
+      "Bash(lsof:*)",
+      "Bash(pkill:*)",
+      "Bash(true:*)",
+      "Bash(gh auth:*)",
+      "Bash(cd:*)",
+      "Bash(git init && cat > .gitignore << 'EOF'\n# Node modules\nreact/node_modules/\nreact/dist/\nreact/.vite/\n\n# Maven\nspringboot/target/\n\n# IDE\n.idea/\n.vscode/\n*.iml\n\n# OS\n.DS_Store\nEOF)",
+      "Bash(git add:*)"
+    ]
+  }
+}

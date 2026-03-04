@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<change-set xmlns="http://drools.org/drools-5.0/kiebase"
+            xmlns:xs="http://www.w3.org/2001/XMLSchema-instance"
+            xs:schemaLocation="http://drools.org/drools-5.0/kiebase http://drools.org/drools-5.0/kiebase.xsd">
+    <add>
+        <resource source="classpath:discount-rules.xml" type="DRL"/>
+
+        <!-- Rule 1: Apply 20% Discount for High Value Orders -->
+        <rule name="Apply 20% Discount for High Value Orders">
+            <attribute name="salience">100</attribute>
+            <attribute name="no-loop">true</attribute>
+            <when>
+                <eval>$order.getTotalAmount() &gt; 1000</eval>
+                <eval>$order.isDiscountApplied() == false</eval>
+                <eval>"PENDING".equals($order.getStatus())</eval>
+            </when>
+            <then>
+                <java>java.math.BigDecimal discountAmount = $order.getTotalAmount().multiply(new java.math.BigDecimal("0.20"));</java>
+                <java>$order.setDiscount(discountAmount);</java>
+                <java>$order.setDiscountApplied(true);</java>
+                <java>$order.setStatus("DISCOUNT_20");</java>
+                <java>System.out.println("Applied 20% discount: $" + discountAmount + " for order " + $order.getId());</java>
+                <java>auditLog.add(new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(new java.util.Date()) + " - 20% discount applied to order " + $order.getId());</java>
+            </then>
+        </rule>
+
+        <!-- Rule 2: Apply 10% Discount for VIP Customers -->
+        <rule name="Apply 10% Discount for VIP Customers">
+            <attribute name="salience">80</attribute>
+            <attribute name="no-loop">true</attribute>
+            <when>
+                <eval>$order.isDiscountApplied() == false</eval>
+                <eval>"PENDING".equals($order.getStatus())</eval>
+                <eval>$customer.getId().equals($order.getCustomerId())</eval>
+                <eval>"VIP".equals($customer.getTier())</eval>
+            </when>
+            <then>
+                <java>java.math.BigDecimal discountAmount = $order.getTotalAmount().multiply(new java.math.BigDecimal("0.10"));</java>
+                <java>$order.setDiscount(discountAmount);</java>
+                <java>$order.setDiscountApplied(true);</java>
+                <java>$order.setStatus("DISCOUNT_10_VIP");</java>
+                <java>System.out.println("Applied 10% VIP discount for customer " + $customer.getId());</java>
+            </then>
+        </rule>
+
+        <!-- Rule 3: Free Shipping -->
+        <rule name="Apply Free Shipping">
+            <attribute name="salience">60</attribute>
+            <attribute name="no-loop">true</attribute>
+            <when>
+                <eval>$order.getTotalAmount() &gt;= 500</eval>
+                <eval>$order.getShippingCost() &gt; 0</eval>
+                <eval>"PENDING".equals($order.getStatus()) || "DISCOUNT_20".equals($order.getStatus()) || "DISCOUNT_10_VIP".equals($order.getStatus())</eval>
+            </when>
+            <then>
+                <java>java.math.BigDecimal originalShipping = $order.getShippingCost();</java>
+                <java>$order.setShippingCost(java.math.BigDecimal.ZERO);</java>
+                <java>$order.setFreeShipping(true);</java>
+                <java>System.out.println("Free shipping applied: saved $" + originalShipping);</java>
+            </then>
+        </rule>
+
+        <!-- Rule 4: Reject Blacklisted Customers -->
+        <rule name="Reject Blacklisted Customers">
+            <attribute name="salience">200</attribute>
+            <attribute name="no-loop">true</attribute>
+            <when>
+                <eval>"PENDING".equals($order.getStatus())</eval>
+                <eval>$customer.getId().equals($order.getCustomerId())</eval>
+                <eval>$customer.isBlacklisted() == true</eval>
+            </when>
+            <then>
+                <java>$order.setStatus("REJECTED");</java>
+                <java>$order.setRejectionReason("Customer is blacklisted");</java>
+                <java>System.out.println("Order rejected: Customer " + $customer.getId() + " is blacklisted");</java>
+            </then>
+        </rule>
+
+        <!-- Rule 5: Apply Seasonal Winter Discount -->
+        <rule name="Apply Seasonal Winter Discount">
+            <attribute name="salience">50</attribute>
+            <attribute name="no-loop">true</attribute>
+            <attribute name="date-effective">01-Dec-2024</attribute>
+            <attribute name="date-expires">31-Mar-2025</attribute>
+            <when>
+                <eval>$order.isDiscountApplied() == false</eval>
+                <eval>"PENDING".equals($order.getStatus())</eval>
+                <eval>"winter_wear".equals($product.getCategory())</eval>
+                <eval>$product.getOrderId().equals($order.getId())</eval>
+            </when>
+            <then>
+                <java>java.math.BigDecimal discountAmount = $order.getTotalAmount().multiply(new java.math.BigDecimal("0.15"));</java>
+                <java>$order.setDiscount(discountAmount);</java>
+                <java>$order.setDiscountApplied(true);</java>
+                <java>$order.setStatus("SEASONAL_DISCOUNT");</java>
+                <java>System.out.println("Applied 15% seasonal winter discount");</java>
+            </then>
+        </rule>
+
+        <!-- Rule 6: Flag Suspicious High Value Orders -->
+        <rule name="Flag Suspicious High Value Orders">
+            <attribute name="salience">30</attribute>
+            <attribute name="no-loop">true</attribute>
+            <when>
+                <eval>$order.getTotalAmount() &gt; 10000</eval>
+                <eval>("PENDING".equals($order.getStatus()) || "DISCOUNT_20".equals($order.getStatus()))</eval>
+                <eval>$order.isSuspicious() == false</eval>
+                <eval>$customer.getId().equals($order.getCustomerId())</eval>
+                <eval>$customer.getOrderCount() &lt; 5</eval>
+            </when>
+            <then>
+                <java>$order.setSuspicious(true);</java>
+                <java>$order.setStatus("FLAGGED_FOR_REVIEW");</java>
+                <java>System.out.println("WARNING: Suspicious order detected - High value from new customer");</java>
+            </then>
+        </rule>
+
+        <!-- Query: Find all orders eligible for discounts -->
+        <query name="FindDiscountEligibleOrders">
+            <definition>
+                <java>com.example.model.Order</java> $order
+            </definition>
+            <eval>$order.getTotalAmount() &gt;= 100</eval>
+            <eval>"PENDING".equals($order.getStatus())</eval>
+            <eval>$order.isDiscountApplied() == false</eval>
+        </query>
+
+        <!-- Query: Find all VIP customers with pending orders -->
+        <query name="FindVIPPendingOrders">
+            <definition>
+                <java>com.example.model.Customer</java> $customer
+                <java>com.example.model.Order</java> $order
+            </definition>
+            <eval>"VIP".equals($customer.getTier())</eval>
+            <eval>$customer.getId().equals($order.getCustomerId())</eval>
+            <eval>"PENDING".equals($order.getStatus())</eval>
+        </query>
+
+        <!-- Function: Calculate Tax -->
+        <function name="calculateTax">
+            <type>java.math.BigDecimal</type>
+            <parameter name="amount" type="java.math.BigDecimal"/>
+            <parameter name="taxRate" type="java.math.BigDecimal"/>
+            <java>
+                if (amount == null || taxRate == null) {
+                    return java.math.BigDecimal.ZERO;
+                }
+                return amount.multiply(taxRate).setScale(2, java.math.RoundingMode.HALF_UP);
+            </java>
+        </function>
+
+        <!-- Rule using the custom function -->
+        <rule name="Calculate and Apply Tax">
+            <attribute name="salience">10</attribute>
+            <attribute name="no-loop">true</attribute>
+            <when>
+                <eval>$order.isTaxCalculated() == false</eval>
+                <eval>!"REJECTED".equals($order.getStatus())</eval>
+                <not>
+                    <eval>Customer(this, blacklisted == true)</eval>
+                </not>
+            </when>
+            <then>
+                <java>java.math.BigDecimal taxableAmount = $order.getTotalAmount().subtract($order.getDiscount() != null ? $order.getDiscount() : java.math.BigDecimal.ZERO);</java>
+                <java>java.math.BigDecimal taxRate = new java.math.BigDecimal("0.08");</java>
+                <java>java.math.BigDecimal tax = calculateTax(taxableAmount, taxRate);</java>
+                <java>$order.setTax(tax);</java>
+                <java>$order.setTaxCalculated(true);</java>
+                <java>$order.setFinalAmount(taxableAmount.add(tax).add($order.getShippingCost()));</java>
+                <java>System.out.println("Tax calculated: $" + tax + " on taxable amount: $" + taxableAmount);</java>
+            </then>
+        </rule>
+    </add>
+</change-set>
